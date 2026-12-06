@@ -85,23 +85,20 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install dependencies
+      # upstream の publish-to-npm-on-tag.yml と同じ手順（1.13 以降、gclient-sync → sync、bundle → build:release に変わった）
+      # sync は npm ci を含む
+      - name: Install and sync dependencies
         if: steps.check.outputs.skip != 'true'
-        run: npm ci
+        shell: bash
+        run: npm run sync
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
 
-      - name: Sync DevTools dependencies
+      # build ではなく build:release（is_debug=false）。依存を同梱した出力になる（0.21.0 は build の出力を出して起動しなかった）
+      - name: Build for release
         if: steps.check.outputs.skip != 'true'
-        shell: bash
-        run: npm run gclient-sync
-
-      # build ではなく bundle。build の出力は依存を同梱せず、公開すると起動しない（0.21.0 がそうだった）
-      - name: Build and bundle
-        if: steps.check.outputs.skip != 'true'
-        run: npm run bundle
+        run: npm run build:release
         env:
-          NODE_ENV: 'production'
           NODE_OPTIONS: '--max_old_space_size=4096'
 
       - name: Verify package contents

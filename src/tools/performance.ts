@@ -288,6 +288,8 @@ export const analyzeFile: ToolFactory = defineTool(() => ({
       return;
     }
 
+    const {parseRawTraceBuffer, traceResultIsSuccess} =
+      await import('../processors/PerformanceTrace.js');
     const result = await parseRawTraceBuffer(buffer);
     if (traceResultIsSuccess(result)) {
       context.storeTraceRecording(result);

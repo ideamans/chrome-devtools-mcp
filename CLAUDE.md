@@ -18,7 +18,7 @@
    読んだトレースは記録されるので、続けて `performance_analyze_insight` が使える。
    upstream へは提案したが採用されていない（ChromeDevTools/chrome-devtools-mcp#639、2026-02 に stale で close。
    `performance_start_trace` に引数で持たせる案を求められた）。
-   2026-11-10 に確かめた時点でも upstream（main・1.13.0 のリリース PR #3349 まで）に同等のもの（ファイルを入力に取る
+   2026-12-06 に確かめた時点でも upstream（1.15.0・「Chrome DevTools for agents」に改名後）に同等のもの（ファイルを入力に取る
    ツール・引数・CLI のフラグ）は無い。`performance_*_trace` の `filePath` は**保存先**で、読み込みではない。
    **この fork の存在理由はこのツールだけ**。upstream に入ったら fork をやめて upstream ＋脆弱性対応だけに戻す
 2. パッケージ名を `ideamans-chrome-devtools-mcp` に変更（`package.json` / `package-lock.json`）。
@@ -33,7 +33,7 @@
 
 ## 版（2026-11-10〜）
 
-**`<upstream の版>-i.<n>`**（例 `1.12.0-i.1`）。upstream の版は `.release-please-manifest.json` から取る
+**`<upstream の版>-i.<n>`**（例 `1.15.0-i.1`）。upstream の版は `.release-please-manifest.json` から取る
 （fork では編集しないので、載せ直した upstream のリリースの版を指す。リリース後の main の変更も含むことはある）。
 `n` は同じ upstream の版の上での自社の改版で、1 から数える。upstream の版が変わったら 1 に戻る。
 
@@ -65,7 +65,7 @@ Claude Code は roots にプロジェクトのフォルダを渡すので、`inv
 
 ## 脆弱性
 
-公開する tarball には依存が無い（`dependencies` が空で、必要なものは `npm run bundle` で同梱する）。
+公開する tarball には依存が無い（`dependencies` が空で、必要なものは `npm run build:release` で同梱する）。
 Dependabot のアラートはすべて開発・ビルド用の依存のもので、利用者には届かない。
 
 - `.npmrc` の `min-release-age=7`（upstream の方針）で、公開から7日未満の版は入らない。`npm audit fix` が直さないときはまずこれを疑う
@@ -80,13 +80,18 @@ Dependabot のアラートはすべて開発・ビルド用の依存のもので
 upstream の最新に自社のコミットを載せ直す（rebase）。衝突したら、生成物（`docs/tool-reference.md`、
 `src/config/cli-options.ts`、`src/telemetry/*.json`）は upstream 側を取ってから `npm run gen` で作り直す。
 
+**土台は upstream のリリースのタグ（`chrome-devtools-mcp-vX.Y.Z`）にする**（2026-12-06〜）。upstream の main は
+2026-12-03 に「移行のため」`third_party/devtools-frontend` の submodule と `.gitmodules` を外し（#3713）、
+main の先頭はそのままではビルドできない（コミットには「ローカルでビルドするなら ad794fac を使え」とある）。
+移行が終わってタグからもビルドの手順が変わったら、ここと `ideamans-publish.yml` を合わせて直す。
+
 ```bash
-git fetch upstream
-git checkout -b sync/<日付> upstream/main
+git fetch upstream --tags
+git checkout -b sync/<日付> chrome-devtools-mcp-vX.Y.Z
 git cherry-pick $(git rev-list --reverse --first-parent --no-merges upstream/main..origin/ideamans-fork)
-npm ci && npm run gclient-sync && npm run bundle
+PUPPETEER_SKIP_DOWNLOAD=true npm run sync   # npm ci ＋ submodule ＋ gclient sync（1.13 以降。旧 gclient-sync）
 npm run test                           # performance_analyze_file のテストは tests/tools/performance.test.ts
-npm run gen && npm run check-format
+npm run gen && npm run check-format    # gen が upstream 自身の生成漏れ（tool_call_metrics.json など）まで足したら、それは戻す
 node scripts/ideamans-version.mjs bump  # upstream の版が変わっていれば <新しい版>-i.1 になる
 git merge -s ours origin/ideamans-fork  # ideamans-fork へ早送りでマージできるようにする（中身は変えない）
 ```
@@ -95,6 +100,15 @@ upstream のリリースのコミットは `package.json` / `package-lock.json` 
 自社の版のコミットと衝突する。upstream 側を取ってから `bump` で書き直せばよい。
 `.release-please-manifest.json` は upstream のまま触らない（版の基準なので）。
 upstream の版が変わったのに `bump` を忘れると、PR の ideamans publish が `check` で落ちる。
+
+1.15.0 への追従（2026-12-06）で踏んだもの:
+
+- upstream が `PerformanceTrace` を遅延 import に変えた（#3524）。`performance_analyze_file` も
+  `await import('../processors/PerformanceTrace.js')` で取る（静的 import のままだと `TS2304` でビルドが落ちる）
+- `npm run gclient-sync` → `npm run sync`、`npm run bundle` → `npm run build:release` に名前が変わった。
+  `ideamans-publish.yml` も合わせた
+- macOS で全テストを流すと `screenshot` の `omitBackground` の1件が落ちる（背景色が 255 でなく 18。ダークモードの描画）。
+  fork の変更とは関係ない。CI（Linux）で見る
 
 PR は `ideamans-fork` 宛てに作る（fork なので `gh pr create --repo ideamans/chrome-devtools-mcp --base ideamans-fork`）。
 CI が通ったら、GitHub のマージボタンではなく**早送りで push する**（`git push origin <ブランチ>:ideamans-fork`。PR は merged になる）。
@@ -105,21 +119,21 @@ upstream のワークフローのうち `release-please.yml` / `publish-to-npm-o
 
 ## npm への公開
 
-`v<版>` のタグ（`v*-i.*` に一致するもの。例 `v1.12.0-i.1`）を push すると `.github/workflows/ideamans-publish.yml` が動き、
+`v<版>` のタグ（`v*-i.*` に一致するもの。例 `v1.15.0-i.1`）を push すると `.github/workflows/ideamans-publish.yml` が動き、
 **そのまま公開する**（承認待ちにしない）。版は先に PR で上げておく（`node scripts/ideamans-version.mjs bump`）。
 
 ```bash
 git checkout ideamans-fork && git pull
 node scripts/ideamans-version.mjs check        # 揃っていること
 node -p "require('./package.json').version"    # これが npm に無い版であること
-git tag v1.12.0-i.1 && git push origin v1.12.0-i.1
+git tag v1.15.0-i.1 && git push origin v1.15.0-i.1
 npm view ideamans-chrome-devtools-mcp dist-tags   # 数分後、latest がこの版になっていること
 ```
 
 1. タグと package.json の version が違えば落ちる。name が `ideamans-chrome-devtools-mcp` でなくても落ちる（upstream の版を出さない）。
    `ideamans-version.mjs check` が通らなければ落ちる
 2. npm に同じ版があれば何もしない
-3. `npm run bundle` → `npm run verify-npm-package` → tarball を空のプロジェクトに入れて MCP を起動し、
+3. `npm run sync` → `npm run build:release` → `npm run verify-npm-package` → tarball を空のプロジェクトに入れて MCP を起動し、
    `--version` と serverInfo が package.json の版か、`tools/list` に `performance_analyze_file` があるか確かめる
    （`scripts/ideamans-smoke.mjs`）
 4. `npm publish --tag latest`（Trusted Publishing・OIDC。provenance は自動）
@@ -135,7 +149,7 @@ PR でこのワークフロー・`package.json`・`src/version.ts`・`.release-p
 package.json の `repository` は `ideamans/chrome-devtools-mcp` に替えてある（upstream は ChromeDevTools を指す）。provenance の検証で
 このリポジトリと照合され、違うと公開が `E422` で落ちる。upstream を取り込むときに戻さないこと（ワークフローが検査する）。
 
-**`npm run build` の出力を公開しない。** 依存を同梱しないので起動しない（0.21.0 がそうで、`ERR_MODULE_NOT_FOUND` で落ちる）。
+**`npm run build` の出力を公開しない。** 公開するのは `npm run build:release` の出力（0.21.0 は build の出力を出して `ERR_MODULE_NOT_FOUND` で起動しなかった）。
 手元から出すことはしない（トークンは置かない。Trusted Publishing のみ）。
 
 前提: npmjs.com の ideamans-chrome-devtools-mcp の設定で、Trusted Publisher に GitHub Actions・`ideamans/chrome-devtools-mcp`・

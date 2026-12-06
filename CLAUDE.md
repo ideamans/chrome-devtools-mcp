@@ -91,7 +91,7 @@ git checkout -b sync/<日付> chrome-devtools-mcp-vX.Y.Z
 git cherry-pick $(git rev-list --reverse --first-parent --no-merges upstream/main..origin/ideamans-fork)
 PUPPETEER_SKIP_DOWNLOAD=true npm run sync   # npm ci ＋ submodule ＋ gclient sync（1.13 以降。旧 gclient-sync）
 npm run test                           # performance_analyze_file のテストは tests/tools/performance.test.ts
-npm run gen && npm run check-format    # gen が upstream 自身の生成漏れ（tool_call_metrics.json など）まで足したら、それは戻す
+npm run gen && npm run check-format    # 出た差分はすべてコミットする。upstream 自身の生成漏れ（1.15.0 の tool_call_metrics.json）でも、CI の docs の検査が一致を求める
 node scripts/ideamans-version.mjs bump  # upstream の版が変わっていれば <新しい版>-i.1 になる
 git merge -s ours origin/ideamans-fork  # ideamans-fork へ早送りでマージできるようにする（中身は変えない）
 ```
